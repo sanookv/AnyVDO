@@ -1,0 +1,12 @@
+{
+  "name": "anyvdo",
+  "version": "0.2.2",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "setup": "node scripts/setup-tools.mjs"
+  }
+}

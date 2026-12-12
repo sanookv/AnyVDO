@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AnyVDO — Your videos, ready offline</title>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/editor.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a href="/" class="brand"><span class="brand-icon">▶</span> AnyVDO<span class="beta">BETA</span></a>
+    <p class="nav-label">WORKSPACE</p><a class="nav active" href="#new">↓ <span>ดาวน์โหลดวิดีโอ</span></a><a class="nav" href="#history">▤ <span>คิวและประวัติ</span></a>
+    <a class="nav" href="#editor">✂ <span>ตัดต่อคลิป</span></a><div class="sidebar-foot"><span class="dot"></span> ทำงานบนเครื่องของคุณ<p>Windows preview · v0.2.2</p></div>
+  </aside>
+  <main>
+    <header><span>พื้นที่ส่วนตัว / <strong>ดาวน์โหลดวิดีโอ</strong></span><span class="local-badge">● LOCAL WORKSPACE</span></header>
+    <section class="intro" id="new"><div class="eyebrow">SAVE NOW. WATCH ANYTIME.</div><h1>วิดีโอที่อยากเก็บ<br><span>พร้อมดูได้ทุกเวลา</span></h1><p>วางลิงก์ เลือกคุณภาพ แล้วบันทึกลงคอมพิวเตอร์ของคุณ</p><div class="platforms"><span>YouTube</span><span>Facebook</span><span>Instagram</span><span>TikTok</span><span>+ เว็บอื่น ๆ</span></div></section>
+    <section class="download-card">
+      <div class="card-heading"><h2>เพิ่มวิดีโอใหม่</h2><span>01 / ADD A LINK</span></div>
+      <form id="inspect-form">
+        <label for="url">ลิงก์วิดีโอ</label><div class="url-row"><input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off"><button id="inspect" class="primary" type="submit">ตรวจสอบลิงก์ ↗</button></div>
+        <div class="options"><div><label for="mode">ประเภทลิงก์</label><select id="mode"><option value="website">หน้าเว็บไซต์ / โซเชียล</option><option value="direct">ไฟล์วิดีโอโดยตรง (MP4 / WebM)</option></select></div><div><label for="directory">โฟลเดอร์ปลายทางบน PC</label><input id="directory" placeholder="C:\Users\…\Videos\AnyVDO" required></div></div>
+      </form>
+      <div id="notice" class="notice" role="status">กำลังตรวจสอบระบบ…</div>
+      <div id="error" class="error" role="alert" hidden></div>
+      <div id="preview" class="preview" hidden><img id="thumbnail" alt="ภาพตัวอย่างวิดีโอ" referrerpolicy="no-referrer"><div class="preview-info"><span class="eyebrow">READY TO DOWNLOAD</span><h3 id="video-title"></h3><p id="video-meta"></p><div class="download-row"><select id="quality" aria-label="คุณภาพวิดีโอ"></select><button id="download" class="primary">เพิ่มเข้าคิว ↓</button></div></div></div>
+      <p class="helper">ไฟล์จะถูกบันทึกลง PC เครื่องนี้ · ดาวน์โหลดเฉพาะวิดีโอที่คุณมีสิทธิ์เก็บ</p>
+    </section>
+    <section id="history" class="history"><div class="history-title"><div><div class="eyebrow">YOUR LIBRARY</div><h2>คิวและประวัติ</h2></div><span id="count" class="count">0 รายการ</span></div><div id="jobs"></div><div id="empty" class="empty"><div class="empty-icon">↓</div><h3>วิดีโอแรกของคุณเริ่มที่นี่</h3><p>เพิ่มลิงก์ด้านบน แล้วรายการดาวน์โหลดจะปรากฏที่นี่</p></div></section>
+    <section id="editor" class="editor-section">
+      <div class="history-title"><div><div class="eyebrow">CREATE SOMETHING NEW</div><h2>ตัดต่อคลิป</h2></div><span class="count">EDITOR · BETA</span></div>
+      <p class="editor-intro">ตัด แบ่ง เรียง และรวมคลิปเป็นวิดีโอใหม่ ไฟล์ต้นฉบับจะไม่ถูกแก้ไข</p>
+      <div class="editor-sourcebar"><select id="editor-source" aria-label="เลือกคลิปจากประวัติ"><option value="">เลือกคลิปจากประวัติ…</option></select><button id="editor-add" class="small-button">+ เพิ่มลงไทม์ไลน์</button><label class="small-button import-label" for="editor-file">นำเข้าจาก PC</label><input id="editor-file" type="file" accept="video/*,.mkv,.avi" hidden></div>
+      <div id="editor-error" class="error" role="alert" hidden></div>
+      <div class="editor-workspace">
+        <div class="editor-monitor"><div class="editor-screen"><video id="editor-video" controls preload="metadata" playsinline></video><span id="editor-video-empty">เลือกคลิปเพื่อเริ่มตัดต่อ</span></div><div class="editor-previewbar"><span id="editor-playhead">00:00.00</span><button id="editor-play" class="small-button" disabled>เล่นช่วงที่เลือก</button><span id="editor-preview-status" role="status"></span></div></div>
+        <div class="editor-inspector"><h3 id="editor-clip-title">เลือกคลิปในไทม์ไลน์</h3><fieldset id="editor-controls" disabled><div class="editor-timeinputs"><label>เริ่ม (วินาที)<input id="editor-in" type="number" min="0" step="0.01"></label><label>สิ้นสุด (วินาที)<input id="editor-out" type="number" min="0.1" step="0.01"></label></div><label for="editor-in-range">จุดเริ่ม</label><input id="editor-in-range" type="range" min="0" step="0.01"><label for="editor-out-range">จุดสิ้นสุด</label><input id="editor-out-range" type="range" min="0" step="0.01"><div class="editor-timeinputs"><label>ความเร็ว<select id="editor-speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select></label><label>ระดับเสียง (%)<input id="editor-volume" type="number" min="0" max="200" value="100"></label></div><label class="editor-mute-label"><input id="editor-mute" type="checkbox"> ปิดเสียงคลิปนี้</label><div class="editor-actions"><button id="editor-split" class="small-button">แบ่ง ณ จุดเล่น</button><button id="editor-duplicate" class="small-button">ทำสำเนา</button><button id="editor-remove" class="small-button">นำออก</button></div></fieldset></div>
+      </div>
+      <div class="editor-timeline-heading"><strong>ไทม์ไลน์</strong><button id="editor-undo" class="small-button" disabled>ย้อนกลับ</button><button id="editor-redo" class="small-button" disabled>ทำซ้ำ</button><span id="editor-total">0 คลิป · 00:00.00</span><span id="editor-save-status" role="status"></span></div>
+      <div id="editor-timeline" class="editor-timeline" aria-label="ลำดับคลิป"></div>
+      <p class="helper">คลิกคลิปเพื่อแก้ไข · ใช้ปุ่ม ← → เปลี่ยนลำดับ · ช่วงเวลาอ้างอิงจากคลิปต้นฉบับ พรีวิวแสดงคลิปที่เลือก ดูผลรวมและการครอปได้หลังส่งออก ระดับเสียงเกิน 100% มีผลตอนส่งออก</p>
+      <div class="editor-export-settings"><label>อัตราส่วน<select id="editor-ratio"><option value="16:9">16:9 แนวนอน</option><option value="9:16">9:16 แนวตั้ง</option><option value="1:1">1:1 จัตุรัส</option></select></label><label>ความละเอียด<select id="editor-resolution"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>การจัดภาพ<select id="editor-fit"><option value="contain">แสดงครบ + ขอบดำ</option><option value="cover">ครอปเต็มเฟรม (ตรงกลาง)</option></select></label></div>
+      <label for="editor-name">ชื่อวิดีโอที่ส่งออก</label><input id="editor-name" value="AnyVDO-edit" maxlength="124" placeholder="เช่น คลิปเที่ยวเชียงใหม่" autocomplete="off">
+      <p class="helper">เติม .mp4 ให้อัตโนมัติ หากชื่อซ้ำจะเติม (1), (2) โดยไม่เขียนทับไฟล์เดิม</p>
+      <label for="editor-directory">โฟลเดอร์ส่งออก</label><div class="editor-path-row"><input id="editor-directory" placeholder="โฟลเดอร์เก็บวิดีโอที่ตัดต่อแล้ว"><button id="editor-choose-directory" class="small-button" type="button">เลือกโฟลเดอร์…</button></div>
+      <div id="editor-folder-status" class="job-detail" role="status"></div>
+      <dialog id="folder-browser" aria-labelledby="folder-browser-title">
+        <div class="folder-browser-heading"><h3 id="folder-browser-title">เลือกโฟลเดอร์ส่งออก</h3><button id="folder-browser-close" type="button" class="small-button" aria-label="ปิดหน้าต่างเลือกโฟลเดอร์">✕</button></div>
+        <p class="helper">เลือกโฟลเดอร์ใน PC เครื่องที่เปิด AnyVDO</p>
+        <div id="folder-browser-roots" class="folder-browser-roots" aria-label="ไดรฟ์"></div>
+        <form id="folder-browser-form"><label for="folder-browser-path">พาธโฟลเดอร์</label><div class="editor-path-row"><input id="folder-browser-path" autocomplete="off"><button type="submit" class="small-button">ไป</button><button id="folder-browser-up" type="button" class="small-button">↑ ย้อนขึ้น</button></div></form>
+        <div id="folder-browser-message" class="job-detail" role="status"></div>
+        <div id="folder-browser-folders" class="folder-browser-folders" aria-label="โฟลเดอร์ย่อย"></div>
+        <div class="folder-browser-footer"><button id="folder-browser-cancel" type="button" class="small-button">ยกเลิก</button><button id="folder-browser-select" type="button" class="primary" disabled>เลือกโฟลเดอร์นี้</button></div>
+      </dialog>
+      <div class="editor-exportbar"><span>MP4 · H.264 + AAC · 30 fps</span><button id="editor-export" class="primary" disabled>ส่งออกวิดีโอ ↑</button></div>
+      <div id="editor-exports" aria-live="polite"></div>
+      <p class="helper">ฟังก์ชันพื้นฐานสำหรับ Windows · ยังไม่มีซับไตเติล สติกเกอร์ ทรานซิชัน หรือหลายแทร็กแบบ CapCut</p>
+    </section>
+    <footer>AnyVDO <span>พื้นที่เก็บวิดีโอส่วนตัวของคุณ</span><span>รุ่นนี้ยังไม่มี APK สำหรับ Android</span></footer>
+  </main>
+</body></html>
