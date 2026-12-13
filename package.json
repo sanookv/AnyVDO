@@ -1,6 +1,6 @@
 {
   "name": "anyvdo",
-  "version": "0.2.2",
+  "version": "0.3.4",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },

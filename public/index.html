@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>AnyVDO — Your videos, ready offline</title>
-  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/editor.js" defer></script>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/editor.js" defer></script><script src="/translations.js" defer></script>
 </head>
 <body>
   <aside class="sidebar">
     <a href="/" class="brand"><span class="brand-icon">▶</span> AnyVDO<span class="beta">BETA</span></a>
     <p class="nav-label">WORKSPACE</p><a class="nav active" href="#new">↓ <span>ดาวน์โหลดวิดีโอ</span></a><a class="nav" href="#history">▤ <span>คิวและประวัติ</span></a>
-    <a class="nav" href="#editor">✂ <span>ตัดต่อคลิป</span></a><div class="sidebar-foot"><span class="dot"></span> ทำงานบนเครื่องของคุณ<p>Windows preview · v0.2.2</p></div>
+    <a class="nav" href="#editor">✂ <span>ตัดต่อคลิป</span></a><a class="nav" href="#translations">EN → ไทย</a><div class="sidebar-foot"><span class="dot"></span> ทำงานบนเครื่องของคุณ<p>Windows preview · v0.3.0</p></div>
   </aside>
   <main>
     <header><span>พื้นที่ส่วนตัว / <strong>ดาวน์โหลดวิดีโอ</strong></span><span class="local-badge">● LOCAL WORKSPACE</span></header>
@@ -55,6 +55,26 @@
       <div class="editor-exportbar"><span>MP4 · H.264 + AAC · 30 fps</span><button id="editor-export" class="primary" disabled>ส่งออกวิดีโอ ↑</button></div>
       <div id="editor-exports" aria-live="polite"></div>
       <p class="helper">ฟังก์ชันพื้นฐานสำหรับ Windows · ยังไม่มีซับไตเติล สติกเกอร์ ทรานซิชัน หรือหลายแทร็กแบบ CapCut</p>
+    </section>
+    <section id="translations" class="editor-section">
+      <div class="history-title"><div><div class="eyebrow">UNDERSTAND EVERY WORD</div><h2>แปลวิดีโออังกฤษ → ไทย</h2></div><span class="count">LOCAL AI</span></div>
+      <p class="editor-intro">สร้างซับไทยและเสียงพากย์ไทยจากวิดีโอ YouTube ที่ดาวน์โหลดแล้ว การถอดเสียง แปล และสร้างเสียงทำในเครื่อง</p>
+      <details class="notice" id="jai-settings"><summary>ตั้งค่าเสียงพากย์ไทย JaiTTS</summary>
+        <p class="helper">รัน Setup-JaiTTS.cmd ครั้งแรกเพื่อดาวน์โหลดโมเดล จากนั้นใช้เสียงของคุณหรือเสียงที่ได้รับอนุญาต เป็น WAV 3–12 วินาที พูดคนเดียว ไม่มีเพลง และกรอกข้อความให้ตรงกับเสียง ระบบไม่ดึงเสียงผู้พูดจาก YouTube มาใช้เอง</p>
+        <label>พาธไฟล์เสียงตัวอย่าง WAV ในคอมพิวเตอร์<input id="jai-reference" type="text" placeholder="C:\Voices\reference.wav"></label>
+        <label>ข้อความที่พูดในเสียงตัวอย่าง<textarea id="jai-text" rows="3" maxlength="2000" placeholder="พิมพ์คำพูดให้ครบและตรงกับเสียงตัวอย่าง"></textarea></label>
+        <div class="translation-settings"><label>อุปกรณ์<select id="jai-device"><option value="auto">อัตโนมัติ (GPU / CPU)</option><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select></label><label>ขั้นสร้างเสียง<select id="jai-nfe"><option value="16">16 — เร็ว</option><option value="32" selected>32 — ค่าเริ่มต้น</option><option value="64">64 — ละเอียดขึ้น</option></select></label></div>
+        <button id="jai-save" type="button" class="small-button">บันทึกเสียงตัวอย่าง</button><span id="jai-status" role="status"></span>
+      </details>
+      <div id="translation-health" class="notice" role="status">กำลังตรวจสอบเครื่องมือในเครื่อง…</div>
+      <div class="translation-settings"><label>วิดีโอ YouTube<select id="translation-source"><option value="">เลือกวิดีโอที่ดาวน์โหลดแล้ว…</option></select></label><label>โมเดลแปลในเครื่อง<select id="translation-model"><option value="">กำลังอ่านโมเดล…</option></select></label></div>
+      <div class="translation-settings"><label>คำบรรยายอังกฤษ<select id="translation-mode"><option value="speech">ถอดเสียงจากวิดีโอในเครื่อง (Whisper)</option><option value="file">ใช้ไฟล์คำบรรยาย SRT / VTT ที่มีอยู่</option><option value="auto">ดึงซับ YouTube ถ้ามี แล้วจึงถอดเสียง (ใช้อินเทอร์เน็ตดึงซับ)</option></select></label><label>ผลลัพธ์<select id="translation-output"><option value="both">ทั้งซับไทยและเสียงพากย์ไทย</option><option value="subtitles">ซับไทยอย่างเดียว</option></select></label></div>
+      <label id="translation-caption-label" for="translation-caption" hidden>คำบรรยายอังกฤษ SRT / VTT<input id="translation-caption" type="file" accept=".srt,.vtt,text/plain"></label>
+      <p class="helper">ดาวน์โหลดโมเดลครั้งแรกต้องใช้อินเทอร์เน็ต · ติดตั้งการถอดเสียงด้วย Setup-Speech.cmd และเสียงไทยด้วย Setup-Thai-Voice.cmd · การใช้ซับจาก YouTube ต้องเชื่อมต่อ YouTube</p>
+      <div class="editor-exportbar"><span>เก็บ SRT / WAV / MP4 ข้างไฟล์ต้นฉบับ โดยใช้ชื่อใหม่</span><div class="editor-actions"><button id="translation-refresh" class="small-button" type="button">ตรวจเครื่องมืออีกครั้ง</button><button id="translation-start" class="primary" type="button" disabled>แปลเป็นภาษาไทย</button></div></div>
+      <div id="translation-error" class="error" role="alert" hidden></div>
+      <div id="translation-jobs"></div>
+      <p class="helper">ใช้เสียงไทยมาตรฐานและปรับจังหวะให้ตรงซับ บางช่วงอาจพูดเร็วขึ้น · ควรตรวจทานชื่อเฉพาะ ตัวเลข และความหมายก่อนนำไปใช้</p>
     </section>
     <footer>AnyVDO <span>พื้นที่เก็บวิดีโอส่วนตัวของคุณ</span><span>รุ่นนี้ยังไม่มี APK สำหรับ Android</span></footer>
   </main>

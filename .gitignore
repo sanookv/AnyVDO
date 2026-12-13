@@ -4,3 +4,11 @@ data/
 downloads/
 dist/
 *.log
+tmp/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example

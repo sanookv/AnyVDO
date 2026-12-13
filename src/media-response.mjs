@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 
-export async function sendVideo(req, res, file) {
+export async function sendVideo(req, res, file, {contentType='video/mp4',downloadName}={}) {
   const info = await stat(file);
   if (!info.isFile()) throw new Error('ไม่พบไฟล์');
   let start = 0, end = info.size-1, status = 200;
@@ -13,7 +13,8 @@ export async function sendVideo(req, res, file) {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || start>end || start>=info.size) { res.writeHead(416,{'Content-Range':`bytes */${info.size}`}); return res.end(); }
     status=206;
   }
-  const headers = {'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1};
+  const headers = {'Content-Type':contentType,'Accept-Ranges':'bytes','Content-Length':end-start+1};
+  if(downloadName)headers['Content-Disposition']=`attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`;
   if(status===206) headers['Content-Range']=`bytes ${start}-${end}/${info.size}`;
   res.writeHead(status,headers);
   if(req.method==='HEAD') return res.end();

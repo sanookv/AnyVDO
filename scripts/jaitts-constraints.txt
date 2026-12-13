@@ -1,0 +1,9 @@
+# Windows CPU runtime compatibility. Full resolved versions are recorded after
+# a successful installation in bin/jaitts/installed-requirements.txt.
+torch==2.8.0
+torchaudio==2.8.0
+transformers<5.25
+f5-tts==1.2.0
+encodec==0.1.1
+antlr4-python3-runtime==4.9.3
+transformers-stream-generator==0.0.5

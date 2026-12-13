@@ -29,6 +29,8 @@ test('server enforces origin and token; valid request reaches queue', async t =>
   const session = await (await fetch(base + '/api/session')).json();
   const post = (route, data, token = session.token) => fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AnyVDO-Token': token }, body: JSON.stringify(data) });
   assert.equal((await post('/api/inspect', {}, 'bad')).status, 403);
+  assert.equal((await post('/api/translations/voice', {}, 'bad')).status,403);
+  assert.equal((await post('/api/translations/voice', {})).status,400);
   assert.equal((await post('/api/jobs', { url: 'file:///secret', quality: 'best', mode: 'direct', directory })).status, 400);
   assert.equal((await post('/api/jobs', { url: 'https://example.com/a.mp4', quality: 'best', mode: 'direct', directory: '../relative' })).status, 400);
   assert.equal((await post('/api/jobs', { url: 'https://example.com/a.mp4', title: '<script>alert(1)</script>', quality: 'best', mode: 'direct', directory })).status, 201);
@@ -98,4 +100,28 @@ test('open-file API awaits the launcher and reports failure to the UI', async t 
   assert.equal((await fetch(base+'/api/editor/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)})).status,403);
   assert.equal((await fetch(`${base}/api/editor/sources/${id}/media`)).status,403);
   assert.equal((await fetch(base+'/api/editor/import?name=file.exe',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-AnyVDO-Token':token},body:'not video'})).status,400);
+  assert.equal((await fetch(base+'/api/translations',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
+  assert.equal((await fetch(`${base}/api/translations/${id}/srt`)).status,403);
+  assert.equal((await fetch(`${base}/api/translations/${id}/srt?token=${token}`)).status,400);
+  assert.deepEqual((await(await fetch(base+'/api/translations')).json()).sources,[]);
+});
+
+test('translation API creates a local subtitle job and protects all downloadable artifacts',async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'anyvdo-translation-api-'));
+  const translator={models:async()=>[{name:'local-fixture',size:100000000}],translate:async batch=>batch.map(c=>({id:c.id,text:'สวัสดี'}))};
+  const {server,queue,editor,translations}=await createApp({appRoot:directory,translator,dubber:{ready:()=>false}});
+  const id='12345678-1234-1234-1234-123456789abc',file=path.join(directory,'source.mp4');await writeFile(file,'original');
+  queue.jobs.push({id,title:'Fixture',url:'https://youtu.be/abcdefghijk',file,status:'completed'});editor.inspect=async()=>({duration:2,hasAudio:true});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(async()=>{await translations.close();await editor.close();await queue.close();server.closeAllConnections();await new Promise(r=>server.close(r));await rm(directory,{recursive:true,force:true});});
+  const base=`http://127.0.0.1:${server.address().port}`,session=await(await fetch(base+'/api/session')).json();
+  const create=body=>fetch(base+'/api/translations',{method:'POST',headers:{'Content-Type':'application/json','X-AnyVDO-Token':session.token},body:JSON.stringify(body)});
+  const input={sourceId:id,model:'local-fixture',captionMode:'file',captionText:'1\n00:00:00,000 --> 00:00:01,000\nHello\n',output:'subtitles'};
+  assert.equal((await create({...input,output:'both'})).status,400);
+  const response=await create(input);assert.equal(response.status,201);const job=await response.json();
+  await waitFor(()=>translations.jobs[0].status==='completed'&&!translations.active);
+  assert.equal((await fetch(`${base}/api/translations/${job.id}/srt`)).status,403);
+  const subtitle=await fetch(`${base}/api/translations/${job.id}/srt?token=${session.token}`);assert.equal(subtitle.status,200);assert.match(subtitle.headers.get('content-type'),/subrip/);assert.match(await subtitle.text(),/สวัสดี/);
+  assert.equal((await fetch(`${base}/api/translations/${job.id}/video?token=${session.token}`)).status,400);
+  const status=await(await fetch(base+'/api/translations/status')).json();assert.equal(status.offline,true);assert.equal(status.dubbing,false);
 });

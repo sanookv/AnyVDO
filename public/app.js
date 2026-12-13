@@ -96,6 +96,14 @@ function render(jobs) {
       const edit=element('button','small-button','✂ ตัดต่อ');
       edit.addEventListener('click',()=>{document.dispatchEvent(new CustomEvent('anyvdo-edit',{detail:job.id}));document.getElementById('editor').scrollIntoView({behavior:'smooth'});});
       bottom.append(edit);
+      try{
+        const link=new URL(job.url);
+        if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'].includes(link.hostname)){
+          const translate=element('button','small-button','แปลไทย / พากย์ไทย');
+          translate.addEventListener('click',()=>document.dispatchEvent(new CustomEvent('anyvdo-translate',{detail:job.id})));
+          bottom.append(translate);
+        }
+      }catch{}
     }
     const actionMessage = actionMessages.get(job.id);
     if (actionMessage) {

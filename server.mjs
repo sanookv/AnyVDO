@@ -4,6 +4,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StringDecoder } from 'node:string_decoder';
 import { VideoEngine, validateUrl, formatSelector } from './src/engine.mjs';
 import { DownloadQueue } from './src/queue.mjs';
 import { revealFile } from './src/reveal-file.mjs';
@@ -11,24 +12,29 @@ import { ThumbnailStore } from './src/thumbnails.mjs';
 import { VideoEditor } from './src/editor.mjs';
 import { sendVideo } from './src/media-response.mjs';
 import { DirectoryBrowser } from './src/folder-picker.mjs';
+import { VideoTranslations } from './src/translations.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-export async function createApp({ appRoot = root, engine = new VideoEngine(path.join(root, 'bin')), reveal = revealFile, directoryBrowser = new DirectoryBrowser({initialDirectory:appRoot}) } = {}) {
+export async function createApp({ appRoot = root, engine = new VideoEngine(path.join(root, 'bin')), reveal = revealFile, directoryBrowser = new DirectoryBrowser({initialDirectory:appRoot}), translator, dubber } = {}) {
   const token = randomBytes(32).toString('hex');
   const queue = new DownloadQueue(engine, path.join(appRoot, 'data', 'history.json'));
   await queue.load();
   const editor = new VideoEditor({ appRoot, getDownloads: () => queue.jobs });
   await editor.load();
+  const translations = new VideoTranslations({appRoot,getDownloads:()=>queue.jobs,getInfo:id=>editor.inspect(id),translator,dubber});
+  await translations.load();
   const thumbnails = new ThumbnailStore({ executable: path.join(appRoot, 'bin', 'ffmpeg.exe'), directory: path.join(appRoot, 'data', 'thumbnails') });
   const defaultDirectory = path.join(appRoot, 'downloads');
   const json = (res, code, data) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
-  async function body(req) {
-    let text = '';
+  async function body(req, limit=32768) {
+    let text = '', bytes=0;const decoder=new StringDecoder('utf8');
     for await (const chunk of req) {
-      text += chunk;
-      if (Buffer.byteLength(text) > 32768) throw new Error('คำขอใหญ่เกินไป');
+      bytes+=chunk.length;
+      if (bytes > limit) throw new Error('คำขอใหญ่เกินไป');
+      text += decoder.write(chunk);
     }
+    text+=decoder.end();
     try { return JSON.parse(text); } catch { throw new Error('ข้อมูล JSON ไม่ถูกต้อง'); }
   }
   const server = http.createServer(async (req, res) => {
@@ -41,9 +47,24 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
     if (req.headers.host !== expected || (req.headers.origin && req.headers.origin !== `http://${expected}`)) return json(res, 403, { error: 'Origin ไม่ถูกต้อง' });
     const url = new URL(req.url, `http://${expected}`);
     try {
-      if (req.method === 'GET' && url.pathname === '/api/session') return json(res, 200, { token, defaultDirectory, capabilities: engine.capabilities(), features:{directoryBrowser:true}, version: '0.2.2' });
+      if (req.method === 'GET' && url.pathname === '/api/session') return json(res, 200, { token, defaultDirectory, capabilities: engine.capabilities(), features:{directoryBrowser:true,localTranslations:true}, version: '0.3.4' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return json(res, 200, queue.jobs);
       if (req.method === 'GET' && url.pathname === '/api/editor') return json(res,200,{ sources:editor.sources(), exports:editor.exports, draft:editor.draft });
+      if(req.method==='GET'&&url.pathname==='/api/translations')return json(res,200,{sources:translations.sources(),jobs:translations.jobs});
+      if(req.method==='GET'&&url.pathname==='/api/translations/status')return json(res,200,await translations.status());
+      const translationFile=url.pathname.match(/^\/api\/translations\/([a-f0-9-]{36})\/(srt|english|vtt|audio|video|result)$/);
+      if(['GET','HEAD'].includes(req.method)&&translationFile){
+        const supplied=Buffer.from(url.searchParams.get('token')||''),actual=Buffer.from(token);
+        if(supplied.length!==actual.length||!timingSafeEqual(supplied,actual))return json(res,403,{error:'Invalid translation token'});
+        const [,id,kind]=translationFile;
+        if(kind==='result')return json(res,200,await translations.result(id));
+        const file=translations.file(id,kind);
+        if(kind==='video')return await sendVideo(req,res,file);
+        if(kind==='audio')return await sendVideo(req,res,file,{contentType:'audio/wav',downloadName:path.basename(file)});
+        const bytes=await readFile(file);
+        res.writeHead(200,{'Content-Type':kind==='audio'?'audio/wav':kind==='vtt'?'text/vtt; charset=utf-8':'application/x-subrip; charset=utf-8',...(kind==='vtt'?{}:{'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`})});
+        return res.end(req.method==='HEAD'?undefined:bytes);
+      }
       const mediaMatch = url.pathname.match(/^\/api\/editor\/(sources|exports)\/([a-f0-9-]{36})\/media$/);
       if (['GET','HEAD'].includes(req.method) && mediaMatch) {
         const supplied=Buffer.from(url.searchParams.get('token')||''),actual=Buffer.from(token);
@@ -73,7 +94,11 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
           return json(res,201,await editor.importClip(req,url.searchParams.get('name')));
         }
         if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'ต้องเป็น application/json' });
-        const input = await body(req);
+        const input = await body(req,url.pathname==='/api/translations'?8*1024*1024+32768:32768);
+        if(url.pathname==='/api/translations/voice')return json(res,200,await translations.configureVoice(input));
+        if(url.pathname==='/api/translations')return json(res,201,await translations.add(input));
+        const translationAction=url.pathname.match(/^\/api\/translations\/([a-f0-9-]{36})\/(cancel|open)$/);
+        if(translationAction){const[,id,action]=translationAction;if(action==='cancel'){translations.cancel(id);return json(res,200,{ok:true});}return json(res,200,{ok:true,...await reveal(translations.file(id,input.kind||'srt'))});}
         if(url.pathname==='/api/editor/directories') return json(res,200,await directoryBrowser.list(input.directory));
         if(url.pathname==='/api/editor/export') return json(res,201,await editor.add(input));
         if(url.pathname==='/api/editor/draft') { editor.draft=await editor.validate(input,{allowEmpty:true}); await editor.save(); return json(res,200,{ok:true}); }
@@ -121,7 +146,7 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
         }
         return json(res, 404, { error: 'ไม่พบคำสั่ง' });
       }
-      const assets = { '/': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/editor.js':['editor.js','text/javascript'], '/style.css': ['style.css','text/css'] };
+      const assets = { '/': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/editor.js':['editor.js','text/javascript'], '/translations.js':['translations.js','text/javascript'], '/style.css': ['style.css','text/css'] };
       if (req.method === 'GET' && assets[url.pathname]) {
         const [name, mime] = assets[url.pathname];
         res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` });
@@ -134,14 +159,14 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
   });
   server.requestTimeout = 180000;
   server.headersTimeout = 15000;
-  return { server, queue, editor };
+  return { server, queue, editor, translations };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { server, queue, editor } = await createApp();
+  const { server, queue, editor, translations } = await createApp();
   server.listen(0, '127.0.0.1', () => {
     const url = `http://127.0.0.1:${server.address().port}`;
-    console.log(`\nAnyVDO 0.2.2\n${url}\nKeep this window open while downloading. Ctrl+C to stop.\n`);
+    console.log(`\nAnyVDO 0.3.4\n${url}\nKeep this window open while downloading. Ctrl+C to stop.\n`);
     if (process.argv.includes('--open') && process.platform === 'win32') {
       const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { windowsHide: true, stdio: 'ignore' });
       child.on('error', () => console.log('Open the URL above in your browser.'));
@@ -152,6 +177,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (closing) return;
     closing = true;
     await queue.close();
+    await translations.close();
     await editor.close();
     server.closeAllConnections(); server.close();
     process.exit(0);
