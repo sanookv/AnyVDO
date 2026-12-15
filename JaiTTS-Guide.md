@@ -94,6 +94,54 @@ recorded under tmp/jai-smoke-YDcVOF. On the Intel i7-7700 CPU, its short Thai
 sentence plus model startup and 18-second video export took about 100 seconds.
 Expect longer videos to require substantial time; no GPU acceleration was used.
 
+## Performance and resumable dubbing
+
+NFE 16 is available for faster synthesis; compare its pronunciation with NFE 32
+before choosing it for important output. The local `bin/jaitts/performance.json`
+profile selects a measured CPU thread count and, after a successful CUDA test,
+the separate `repo/.venv-tts-cuda` runtime. The original CPU environment remains
+available for fallback. CUDA memory/availability errors retry on CPU using the
+completed clips rather than discarding the batch.
+
+Interrupted dubbing keeps its translations and finished WAV clips. Use
+**ทำต่อจากที่บันทึกไว้** to continue without running Whisper/Ollama again.
+Checkpoints validate the reference audio, transcript, translated cues and model
+manifest; changing those inputs requires a new job. Changing NFE/device can
+reuse completed clips. New clips are published atomically after WAV validation.
+
+For explicit sample-only measurements run
+`node scripts/benchmark-jaitts.mjs cpu` or
+`node scripts/benchmark-jaitts.mjs cuda` with no competing synthesis jobs.
+The script uses the bundled reference and invented Thai sentences, writes its
+reports under `tmp/`, and leaves user voice settings/history unchanged. CUDA
+measurements include a longer cue to check memory capacity, not just startup.
+
+Verified locally on 2026-12-15 with an Intel i5-14500 and NVIDIA MX570 A 4 GB:
+eight threads and NFE 16 took 59.094 seconds on CPU versus 5.562 seconds on CUDA
+for the same short sentence, excluding model startup. CUDA also generated a
+49.29-second sample in 23.578 seconds. These sample timings do not predict an
+entire video's speed. The GPU production smoke test passed Thai/English audio,
+Thai subtitles, non-silent speech and unchanged source checks in 50 seconds
+including startup/export (`tmp/jai-smoke-zFSdae/report.json`). Reports are in
+`tmp/jai-benchmark-cpu-Ywp2BI/` and `tmp/jai-benchmark-cuda-FBFYjk/`.
+After CUDA has been verified, `node scripts/smoke-jaitts.mjs --cuda` repeats the
+isolated GPU pipeline check and fails if synthesis falls back to CPU.
+
+## Speech timing and quality
+
+Subtitle dubbing groups adjacent cues into phrases of up to 16 seconds, while
+retaining the original SRT/VTT timings. The runner uses a single inference batch
+with a subtitle-bounded duration and a local Thai syllable estimate, avoiding the
+English-reference/Thai UTF-8 byte-ratio duration heuristic. Post-processing will
+not accelerate speech beyond 1.15x; oversized speech fails instead of producing
+an unintelligibly compressed track. Quality-oriented settings use NFE 32.
+
+**สร้างเสียงใหม่** creates fresh output files using the saved translation, without
+running speech recognition/translation again or overwriting earlier results.
+Old synthesis checkpoints are incompatible with the new timing mode. Passing
+waveform/track checks alone does not establish pronunciation or intelligibility;
+audition representative phrases, especially when changing the reference voice.
+
 ## Runtime privacy and attribution
 
 Python starts with -I -S to skip startup hooks/.pth files. The runner requires

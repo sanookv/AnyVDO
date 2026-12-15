@@ -124,4 +124,18 @@ test('translation API creates a local subtitle job and protects all downloadable
   const subtitle=await fetch(`${base}/api/translations/${job.id}/srt?token=${session.token}`);assert.equal(subtitle.status,200);assert.match(subtitle.headers.get('content-type'),/subrip/);assert.match(await subtitle.text(),/สวัสดี/);
   assert.equal((await fetch(`${base}/api/translations/${job.id}/video?token=${session.token}`)).status,400);
   const status=await(await fetch(base+'/api/translations/status')).json();assert.equal(status.offline,true);assert.equal(status.dubbing,false);
+  const post=(route,body,token=session.token)=>fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json','X-AnyVDO-Token':token},body:JSON.stringify(body)});
+  assert.equal((await post('/api/translations/subtitles',input,'bad')).status,403);
+  const separate=await post('/api/translations/subtitles',{...input,output:'both'});assert.equal(separate.status,201);assert.equal((await separate.json()).output,'subtitles');
+  await waitFor(()=>!translations.active);
+  const dubbingRoute=`/api/translations/${job.id}/dubbing`;
+  assert.equal((await post(dubbingRoute,{},'bad')).status,403);
+  assert.equal((await post(dubbingRoute,{})).status,400);
+  translations.dubber={ready:()=>true,create:async({base})=>{
+    const voiceFile=path.join(directory,base+'.wav'),dubbedVideo=path.join(directory,base+'.mp4');
+    await writeFile(voiceFile,'voice');await writeFile(dubbedVideo,'dubbed');return {voiceFile,dubbedVideo};
+  }};
+  translator.models=async()=>{throw new Error('Ollama offline');};
+  const dubbing=await post(dubbingRoute,{});assert.equal(dubbing.status,201);const voiceJob=await dubbing.json();assert.equal(voiceJob.output,'dubbing');
+  await waitFor(()=>!translations.active);assert.equal(translations.jobs.find(j=>j.id===voiceJob.id).status,'completed');
 });

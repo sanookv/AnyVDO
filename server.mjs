@@ -17,6 +17,7 @@ import { VideoTranslations } from './src/translations.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 export async function createApp({ appRoot = root, engine = new VideoEngine(path.join(root, 'bin')), reveal = revealFile, directoryBrowser = new DirectoryBrowser({initialDirectory:appRoot}), translator, dubber } = {}) {
+  await engine.initialize?.();
   const token = randomBytes(32).toString('hex');
   const queue = new DownloadQueue(engine, path.join(appRoot, 'data', 'history.json'));
   await queue.load();
@@ -94,11 +95,17 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
           return json(res,201,await editor.importClip(req,url.searchParams.get('name')));
         }
         if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'ต้องเป็น application/json' });
-        const input = await body(req,url.pathname==='/api/translations'?8*1024*1024+32768:32768);
+        const input = await body(req,['/api/translations','/api/translations/subtitles'].includes(url.pathname)?8*1024*1024+32768:url.pathname==='/api/auth/facebook'?524288:32768);
+        if(url.pathname==='/api/auth/facebook'){
+          if(!engine.importFacebookCookies)throw new Error('ตัวดาวน์โหลดนี้ยังไม่รองรับไฟล์ cookies');
+          return json(res,201,engine.importFacebookCookies(input.cookies,input.url));
+        }
         if(url.pathname==='/api/translations/voice')return json(res,200,await translations.configureVoice(input));
+        if(url.pathname==='/api/translations/subtitles')return json(res,201,await translations.createSubtitles(input));
+        if(url.pathname==='/api/translations/text-speech')return json(res,201,await translations.createTextSpeech(input));
         if(url.pathname==='/api/translations')return json(res,201,await translations.add(input));
-        const translationAction=url.pathname.match(/^\/api\/translations\/([a-f0-9-]{36})\/(cancel|open)$/);
-        if(translationAction){const[,id,action]=translationAction;if(action==='cancel'){translations.cancel(id);return json(res,200,{ok:true});}return json(res,200,{ok:true,...await reveal(translations.file(id,input.kind||'srt'))});}
+        const translationAction=url.pathname.match(/^\/api\/translations\/([a-f0-9-]{36})\/(cancel|open|resume|redub|dubbing)$/);
+        if(translationAction){const[,id,action]=translationAction;if(action==='dubbing')return json(res,201,await translations.createDubbing(id));if(action==='redub')return json(res,201,await translations.redub(id));if(action==='resume')return json(res,200,await translations.resume(id));if(action==='cancel'){translations.cancel(id);return json(res,200,{ok:true});}return json(res,200,{ok:true,...await reveal(translations.file(id,input.kind||'srt'))});}
         if(url.pathname==='/api/editor/directories') return json(res,200,await directoryBrowser.list(input.directory));
         if(url.pathname==='/api/editor/export') return json(res,201,await editor.add(input));
         if(url.pathname==='/api/editor/draft') { editor.draft=await editor.validate(input,{allowEmpty:true}); await editor.save(); return json(res,200,{ok:true}); }
@@ -120,16 +127,17 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
         if (url.pathname === '/api/inspect') {
           const controller = new AbortController();
           res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-          return json(res, 200, await engine.inspect(input.url, input.mode, { signal: controller.signal }));
+          return json(res, 200, await engine.inspect(input.url, input.mode, { signal: controller.signal,facebookSessionId:input.facebookSessionId }));
         }
         if (url.pathname === '/api/jobs') {
           const videoUrl = validateUrl(input.url);
           if (!['website','direct'].includes(input.mode)) throw new Error('โหมดไม่ถูกต้อง');
           formatSelector(input.quality, true);
+          if(input.facebookSessionId){if(!engine.validateFacebookSession)throw new Error('ตัวดาวน์โหลดไม่รองรับเซสชัน Facebook');if(input.mode!=='website')throw new Error('ใช้ cookies ได้กับโหมดเว็บไซต์เท่านั้น');engine.validateFacebookSession(input.facebookSessionId,videoUrl);}
           if (typeof input.directory !== 'string' || !path.isAbsolute(input.directory) || input.directory.length > 240 || input.directory.includes('\0')) throw new Error('กรุณาระบุโฟลเดอร์เป็นพาธเต็ม');
           const directory = path.resolve(input.directory);
           await mkdir(directory, { recursive: true });
-          return json(res, 201, queue.add({ url: videoUrl, mode: input.mode, quality: input.quality, title: String(input.title || 'Video').slice(0, 250), directory }));
+          return json(res, 201, queue.add({ url: videoUrl, mode: input.mode, quality: input.quality, title: String(input.title || 'Video').slice(0, 250), directory },{facebookSessionId:input.facebookSessionId}));
         }
         const match = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]{36})\/(cancel|retry|open)$/);
         if (match) {
@@ -146,7 +154,7 @@ export async function createApp({ appRoot = root, engine = new VideoEngine(path.
         }
         return json(res, 404, { error: 'ไม่พบคำสั่ง' });
       }
-      const assets = { '/': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/editor.js':['editor.js','text/javascript'], '/translations.js':['translations.js','text/javascript'], '/style.css': ['style.css','text/css'] };
+      const assets = { '/': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/facebook-cookies.js':['facebook-cookies.js','text/javascript'], '/editor.js':['editor.js','text/javascript'], '/translations.js':['translations.js','text/javascript'], '/style.css': ['style.css','text/css'] };
       if (req.method === 'GET' && assets[url.pathname]) {
         const [name, mime] = assets[url.pathname];
         res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` });

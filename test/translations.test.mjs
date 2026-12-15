@@ -33,6 +33,56 @@ test('cancel aborts a running local translation and does not report success',asy
   await until(()=>job.phase.startsWith('แปลอังกฤษ'));service.cancel(job.id);await until(()=>!service.active);assert.equal(job.status,'cancelled');assert.equal(job.thaiFile,undefined);
 });
 
+test('resuming failed dubbing reuses saved translations without running transcription or translation again',async t=>{
+  const {root,source,service}=await fixture(t);
+  const create=service.dubber.create;let attempts=0;
+  service.dubber.create=async input=>{attempts++;if(attempts===1)throw new Error('GPU out of memory');return create(input);};
+  const job=await service.add({sourceId:source.id,model:'local-test',captionMode:'file',captionText:captions,output:'both'});
+  await until(()=>!service.active);assert.equal(job.status,'failed');assert.equal(job.canResume,true);
+  service.translator.translate=async()=>{throw new Error('must not translate again');};
+  service.transcribe=async()=>{throw new Error('must not transcribe again');};
+  await service.resume(job.id);await until(()=>!service.active);
+  assert.equal(job.status,'completed',job.error);assert.equal(attempts,2);assert.equal(job.canResume,false);
+  assert.equal(await readFile(source.file,'utf8'),'original');
+  await assert.rejects(service.resume(job.id));
+});
+
+test('redubbing a completed job creates fresh audio outputs and preserves its original results',async t=>{
+  const {source,service}=await fixture(t);
+  const original=await service.add({sourceId:source.id,model:'local-test',captionMode:'file',captionText:captions,output:'both'});
+  await until(()=>!service.active);assert.equal(original.status,'completed');
+  const previousAudio=await readFile(original.voiceFile),previousVideo=await readFile(original.dubbedVideo);
+  service.translator.translate=async()=>{throw new Error('must not translate again');};
+  const fresh=await service.redub(original.id);await until(()=>!service.active);
+  assert.equal(fresh.status,'completed',fresh.error);assert.notEqual(fresh.id,original.id);assert.notEqual(fresh.voiceFile,original.voiceFile);
+  assert.deepEqual(await readFile(original.voiceFile),previousAudio);assert.deepEqual(await readFile(original.dubbedVideo),previousVideo);assert.equal(await readFile(source.file,'utf8'),'original');
+});
+
+test('subtitle creation needs no voice runtime and independent dubbing needs no translator',async t=>{
+  const {source,service,root}=await fixture(t);
+  let voices=0;const create=service.dubber.create;
+  service.dubber.ready=()=>false;
+  service.dubber.create=async input=>{voices++;return create(input);};
+  const subtitles=await service.createSubtitles({sourceId:source.id,model:'local-test',captionMode:'file',captionText:captions,output:'both'});
+  await until(()=>!service.active);assert.equal(subtitles.status,'completed',subtitles.error);
+  assert.equal(subtitles.output,'subtitles');assert.equal(voices,0);assert.equal(subtitles.voiceFile,undefined);
+  const original=await readFile(subtitles.thaiFile,'utf8');
+  await assert.rejects(service.createDubbing(subtitles.id));
+  service.dubber.ready=()=>true;
+  service.translator.models=async()=>{throw new Error('Ollama offline');};
+  service.translator.translate=async()=>{throw new Error('must not translate');};
+  service.transcribe=async()=>{throw new Error('must not transcribe');};
+  service.dubber.create=async input=>{voices++;if(voices===1)throw new Error('temporary voice failure');return create(input);};
+  const dubbing=await service.createDubbing(subtitles.id);await until(()=>!service.active);
+  assert.equal(dubbing.output,'dubbing');assert.equal(dubbing.subtitleJobId,subtitles.id);assert.equal(dubbing.status,'failed');assert.equal(dubbing.canResume,true);
+  // Reloaded independent voice jobs retain resumability after an app restart.
+  const restored=new VideoTranslations({appRoot:root,getDownloads:()=>[source],getInfo:async()=>({duration:4})});
+  await restored.load();assert.equal(restored.jobs.find(j=>j.id===dubbing.id).canResume,true);
+  await service.resume(dubbing.id);await until(()=>!service.active);
+  assert.equal(dubbing.status,'completed',dubbing.error);assert.ok(dubbing.voiceFile);assert.ok(dubbing.dubbedVideo);
+  assert.equal(await readFile(subtitles.thaiFile,'utf8'),original);assert.equal(subtitles.status,'completed');
+});
+
 test('auto mode falls back to local speech recognition and validates source and output',async t=>{
   const {source,service}=await fixture(t);service.englishCaptions=async()=>{throw new Error('no captions');};service.transcribe=async()=>parseSubtitles(captions);
   const job=await service.add({sourceId:source.id,model:'local-test',captionMode:'auto',output:'subtitles'});await until(()=>!service.active);assert.equal(job.status,'completed',job.error);assert.equal(job.captionSource,'speech');

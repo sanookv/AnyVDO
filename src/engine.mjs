@@ -4,6 +4,7 @@ import { mkdir, rename, unlink, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import path from 'node:path';
+import {FacebookSessions} from './facebook-sessions.mjs';
 
 export function validateUrl(value) {
   if (typeof value !== 'string' || value.length > 8192) throw new Error('ลิงก์ไม่ถูกต้อง');
@@ -71,19 +72,27 @@ export function runTool(executable, args, { signal, onLine = () => {}, timeout =
 }
 
 export class VideoEngine {
-  constructor(binDir) { this.binDir = binDir; this.executable = path.join(binDir, 'yt-dlp.exe'); }
+  constructor(binDir,{run=runTool,facebookSessions}={}) { this.binDir = binDir; this.executable = path.join(binDir, 'yt-dlp.exe');this.run=run;this.facebookSessions=facebookSessions||new FacebookSessions(path.resolve(binDir,'..','data','.auth-tmp')); }
+  async initialize(){await this.facebookSessions.cleanup();}
+  importFacebookCookies(text,url){return this.facebookSessions.add(text,url);}
+  validateFacebookSession(id,url){if(id)this.facebookSessions.get(id,url);}
+  close(){this.facebookSessions.clear();}
+  async runForUrl(url,args,{facebookSessionId,...options}={}){
+    return this.facebookSessions.withFile(facebookSessionId,url,file=>this.run(this.executable,[...args,...(file?['--cookies',file]:[]),'--',url],options));
+  }
   capabilities() {
     return { ytdlp: existsSync(this.executable), ffmpeg: existsSync(path.join(this.binDir, 'ffmpeg.exe')), direct: true };
   }
-  async inspect(value, mode, { signal } = {}) {
+  async inspect(value, mode, { signal,facebookSessionId } = {}) {
     const url = validateUrl(value);
+    if(facebookSessionId&&mode!=='website')throw new Error('ใช้ cookies ได้กับโหมดหน้าเว็บไซต์ของ Facebook เท่านั้น');
     if (mode === 'direct') {
       const ext = path.extname(new URL(url).pathname).toLowerCase();
       if (!['.mp4', '.webm', '.mov', '.m4v', '.mkv'].includes(ext)) throw new Error('โหมดไฟล์ตรงต้องเป็นลิงก์ .mp4, .webm, .mov, .m4v หรือ .mkv ใช้โหมดเว็บไซต์สำหรับสตรีมและหน้าเว็บ');
       return { title: decodeURIComponent(path.basename(new URL(url).pathname)), url, direct: true, heights: [], thumbnail: null };
     }
     if (mode !== 'website') throw new Error('โหมดไม่ถูกต้อง');
-    const output = await runTool(this.executable, [...baseArgs(this.binDir), '--dump-single-json', '--skip-download', '--', url], { signal });
+    const output = await this.runForUrl(url, [...baseArgs(this.binDir), '--dump-single-json', '--skip-download'], { signal,facebookSessionId });
     let info;
     try { info = JSON.parse(output); } catch { throw new Error('อ่านข้อมูลวิดีโอไม่สำเร็จ'); }
     if (info._type === 'playlist' || info.entries) throw new Error('รุ่นนี้รองรับครั้งละหนึ่งวิดีโอ กรุณาใช้ลิงก์วิดีโอโดยตรง');
@@ -94,14 +103,15 @@ export class VideoEngine {
     return { title: info.title || 'Video', url, direct: false, thumbnail: /^https?:\/\//.test(info.thumbnail || '') ? info.thumbnail : null, duration: info.duration, heights, extractor: info.extractor_key };
   }
   async download(job, { signal, onProgress }) {
+    if(job.facebookSessionId&&job.mode!=='website')throw new Error('ใช้ cookies ได้กับโหมดหน้าเว็บไซต์ของ Facebook เท่านั้น');
     await mkdir(job.directory, { recursive: true });
     if (job.mode === 'direct') return this.downloadDirect(job, { signal, onProgress });
     const merge = this.capabilities().ffmpeg;
     let outputPath;
     const args = [...baseArgs(this.binDir), '--newline', '--progress', '--progress-template', '__PROGRESS__%(progress)j', '--print', 'after_move:__FILE__%(filepath)j', '--no-simulate', '--restrict-filenames', '--windows-filenames', '-f', formatSelector(job.quality, merge), '-o', path.join(job.directory, `%(title).120B [%(id)s]-${job.id}.%(ext)s`)];
     if (merge) args.push('--merge-output-format', 'mp4/mkv');
-    await runTool(this.executable, [...args, '--', validateUrl(job.url)], {
-      signal, timeout: 0,
+    await this.runForUrl(validateUrl(job.url), args, {
+      signal, timeout: 0,facebookSessionId:job.facebookSessionId,
       onLine: line => {
         if (line.startsWith('__FILE__')) { try { outputPath = JSON.parse(line.slice(8)); } catch {} }
         if (line.startsWith('__PROGRESS__')) {

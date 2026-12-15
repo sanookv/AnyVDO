@@ -1,9 +1,16 @@
 const $ = id => document.getElementById(id);
 let session, video, submitting = false, inspecting = false, inspectionController;
 let selectedTabUrl = '';
+let facebookSessionId,facebookFile,facebookAuthUrl='',facebookExpires=0;
 const actionMessages = new Map();
 const labels = { queued: 'รอคิว', downloading: 'กำลังดาวน์โหลด', completed: 'เสร็จแล้ว', cancelled: 'ยกเลิกแล้ว', failed: 'ไม่สำเร็จ', interrupted: 'หยุดทำงาน' };
-function showError(message = '') { $('error').hidden = !message; $('error').textContent = message; }
+function showError(message = '') {
+  if(/requires authentication|login required|log in to|cookies/i.test(message)&&/https:\/\/([^/]+\.)?facebook\.com\//i.test($('url').value)){
+    $('facebook-auth').open=true;
+    if(/requires authentication|login required|log in to/i.test(message))message=$('facebook-auth-enabled').checked?'Facebook ยังไม่ยอมรับเซสชันนี้ กรุณาส่งออก cookies ใหม่จากบัญชีที่เปิดคลิปได้ และตรวจสอบว่ามีขั้นตอนยืนยันบัญชีใน Facebook หรือไม่':'Facebook ต้องใช้เซสชันบัญชีที่เปิดคลิปได้ เปิด “Facebook ที่ต้องล็อกอิน” แล้วเลือกไฟล์ cookies.txt และอนุญาตใช้งาน จากนั้นตรวจสอบลิงก์ใหม่';
+  }
+  $('error').hidden = !message; $('error').textContent = message;
+}
 async function api(endpoint, data, signal) {
   const response = await fetch(endpoint, data === undefined ? { signal } : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AnyVDO-Token': session.token }, body: JSON.stringify(data), signal });
   const result = await response.json();
@@ -14,6 +21,21 @@ function element(tag, className, content) {
   const node = document.createElement(tag); if (className) node.className = className; if (content !== undefined) node.textContent = content; return node;
 }
 function invalidate() { video = null; $('preview').hidden = true; }
+function resetFacebookAuth(){facebookSessionId=undefined;facebookFile=undefined;facebookAuthUrl='';facebookExpires=0;$('facebook-auth-status').textContent='';inspectionController?.abort();invalidate();}
+$('facebook-auth-enabled').addEventListener('change',()=>{resetFacebookAuth();$('facebook-cookies').disabled=!$('facebook-auth-enabled').checked;if(!$('facebook-auth-enabled').checked)$('facebook-cookies').value='';});
+$('facebook-cookies').addEventListener('change',resetFacebookAuth);
+async function facebookAuthentication(url){
+  if(!$('facebook-auth-enabled').checked)return undefined;
+  const {facebookTarget,sanitizeFacebookCookies}=await import('/facebook-cookies.js');
+  const target=facebookTarget(url),file=$('facebook-cookies').files[0];
+  if(!file||file.size>262144)throw new Error('เลือกไฟล์ cookies.txt ของ Facebook ขนาดไม่เกิน 256 KB');
+  if(facebookSessionId&&facebookFile===file&&facebookAuthUrl===target&&facebookExpires>Date.now())return facebookSessionId;
+  const cookies=sanitizeFacebookCookies(await file.text());
+  const imported=await api('/api/auth/facebook',{cookies,url:target});
+  facebookSessionId=imported.id;facebookFile=file;facebookAuthUrl=target;facebookExpires=Date.parse(imported.expiresAt);
+  $('facebook-auth-status').textContent='เตรียมเซสชันสำหรับลิงก์นี้แล้ว · ยังต้องตรวจสอบว่า Facebook ยอมรับการเข้าสู่ระบบ';
+  return facebookSessionId;
+}
 $('url').addEventListener('input', () => { inspectionController?.abort(); invalidate(); });
 $('mode').addEventListener('change', () => { inspectionController?.abort(); invalidate(); });
 $('thumbnail').addEventListener('error', () => { $('thumbnail').hidden = true; });
@@ -23,9 +45,14 @@ $('inspect-form').addEventListener('submit', async event => {
   inspectionController = new AbortController();
   const url = $('url').value.trim(), mode = $('mode').value;
   try {
-    const result = await api('/api/inspect', { url, mode }, inspectionController.signal);
+    if($('facebook-auth-enabled').checked&&mode!=='website')throw new Error('เลือกโหมดหน้าเว็บไซต์ / โซเชียลเพื่อใช้ cookies ของ Facebook');
+    const authId=await facebookAuthentication(url);
+    if(inspectionController.signal.aborted)return;
+    if(authId&&mode!=='website')throw new Error('เลือกโหมดหน้าเว็บไซต์ / โซเชียลเพื่อใช้ cookies ของ Facebook');
+    const result = await api('/api/inspect', { url, mode,facebookSessionId:authId }, inspectionController.signal);
     if ($('url').value.trim() !== url || $('mode').value !== mode) return;
     video = { ...result, mode }; selectedTabUrl = url;
+    if(authId)$('facebook-auth-status').textContent='ตรวจสอบคลิปโดยใช้เซสชัน Facebook สำเร็จ';
     $('video-title').textContent = video.title;
     $('video-meta').textContent = video.direct ? 'ไฟล์ต้นฉบับ · ไม่แปลงคุณภาพ' : `${video.extractor || 'เว็บไซต์'}${video.duration ? ` · ${Math.round(video.duration / 60)} นาที` : ''}`;
     $('thumbnail').hidden = !video.thumbnail;
@@ -41,7 +68,8 @@ $('download').addEventListener('click', async () => {
   if (!video || submitting || selectedTabUrl !== $('url').value.trim()) return;
   showError(); submitting = true; $('download').disabled = true;
   try {
-    await api('/api/jobs', { url: video.url, title: video.title, mode: video.mode, quality: $('quality').value, directory: $('directory').value.trim() });
+    const authId=$('facebook-auth-enabled').checked?await facebookAuthentication(video.url):undefined;
+    await api('/api/jobs', { url: video.url, title: video.title, mode: video.mode, quality: $('quality').value, directory: $('directory').value.trim(),facebookSessionId:authId });
     invalidate(); await refresh(); $('history').scrollIntoView({ behavior: 'smooth' });
   } catch (error) { showError(error.message); }
   finally { submitting = false; $('download').disabled = false; }

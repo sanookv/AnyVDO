@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile, rename, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, rename, unlink, readFile, stat, readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -36,10 +37,40 @@ export class JaiTTS {
     }finally{await unlink(temporary).catch(()=>{});}
     return this.status();
   }
-  async synthesize({cues,directory,signal,onProgress=()=>{}}){
+  async synthesize({cues,directory,signal,onProgress=()=>{},timingMode='subtitle-v1'}){
+    if(!['subtitle-v1','natural-v1'].includes(timingMode))throw new Error('Invalid speech timing mode');
     if(!this.status().ready)throw new Error('JaiTTS ยังไม่พร้อม: รัน Setup-JaiTTS.cmd และบันทึกเสียงตัวอย่างในแอป');
-    const settings=this.settings(),request=path.join(directory,'jai-request.json');
-    await writeFile(request,JSON.stringify({root:this.root,reference:path.join(this.data,'reference.wav'),text:settings.text,nfe:settings.nfe,device:settings.device,cues}));
-    await this.run(this.python,['-I','-S',runner,request],{signal,timeout:0,onLine:line=>{try{const p=JSON.parse(line);if(p.completed)onProgress({phase:`JaiTTS สร้างเสียง ${p.completed}/${p.total}`,percent:p.completed/p.total*55});}catch{}}});
+    const settings=this.settings(),request=path.join(directory,'jai-request.json'),reference=path.join(this.data,'reference.wav');
+    let profile={};try{profile=JSON.parse(await readFile(path.join(this.root,'performance.json'),'utf8'));}catch{}
+    const referenceHash=createHash('sha256').update(await readFile(reference)).digest('hex');
+    let modelSources='';try{modelSources=await readFile(path.join(this.root,'model-sources.json'),'utf8');}catch(error){if(error.code!=='ENOENT')throw error;}
+    const identity={root:this.root,referenceHash,text:settings.text,cues,modelSources,timingMode};
+    const fingerprint=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+    const checkpointFile=path.join(directory,'checkpoint.json');
+    let checkpoint;try{checkpoint=JSON.parse(await readFile(checkpointFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+    if(checkpoint&&checkpoint.fingerprint!==fingerprint)throw new Error('เสียงอ้างอิงหรือคำแปลเปลี่ยน ไม่สามารถใช้เสียงเดิมต่อได้ กรุณาเริ่มงานใหม่');
+    if(!checkpoint){
+      const voices=(await readdir(directory)).filter(name=>/^voice-\d+\.wav$/.test(name));
+      if(voices.length){
+        const previous=JSON.parse(await readFile(request,'utf8'));
+        const compatible=previous.timing_mode===timingMode&&previous.root===this.root&&previous.reference===reference&&previous.text===settings.text&&JSON.stringify(previous.cues)===JSON.stringify(cues)&&(await stat(reference)).mtimeMs<=(await stat(request)).mtimeMs;
+        if(!compatible)throw new Error('เสียงเดิมไม่ตรงกับงานนี้ ไม่สามารถทำต่อได้');
+      }
+      await writeFile(checkpointFile+'.tmp',JSON.stringify({version:1,fingerprint}));await rename(checkpointFile+'.tmp',checkpointFile);
+    }
+    const cudaPython=path.join(this.root,'repo','.venv-tts-cuda','Scripts','python.exe');
+    const useCuda=(profile.runtime==='cuda'||settings.device==='cuda')&&settings.device!=='cpu'&&existsSync(cudaPython)&&existsSync(path.join(this.root,'cuda-ready.json'));
+    if(settings.device==='cuda'&&!useCuda)throw new Error('CUDA ยังไม่ผ่านการติดตั้งและทดสอบ กรุณาเลือก auto หรือ CPU');
+    const payload={root:this.root,reference,text:settings.text,nfe:settings.nfe||32,device:useCuda?'cuda':profile.runtime==='cpu'?'cpu':settings.device||'auto',cpu_threads:profile.cpuThreads,cues,resume:true,timing_mode:timingMode};
+    const options={signal,timeout:0,onLine:line=>{try{const p=JSON.parse(line);if(p.completed)onProgress({phase:`JaiTTS สร้างเสียง ${p.completed}/${p.total}${p.reused?' · ใช้เสียงเดิม':''}`,percent:p.completed/p.total*55,device:p.device,seconds:p.seconds});}catch{}}};
+    const saveRequest=async()=>{await writeFile(request+'.tmp',JSON.stringify(payload));await rename(request+'.tmp',request);};
+    await saveRequest();
+    try{await this.run(useCuda?cudaPython:this.python,['-I','-S',runner,request],options);}
+    catch(error){
+      if(!useCuda||signal?.aborted||!/out of memory|CUDA error|CUDA is unavailable|no NVIDIA driver|not compiled with CUDA|CUBLAS|CUDNN/i.test(error.message))throw error;
+      onProgress({phase:'GPU ใช้งานไม่ได้ กำลังทำต่อบน CPU',percent:0});
+      payload.device='cpu';await saveRequest();
+      await this.run(this.python,['-I','-S',runner,request],options);
+    }
   }
 }

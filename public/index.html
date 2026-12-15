@@ -18,7 +18,8 @@
       <div class="card-heading"><h2>เพิ่มวิดีโอใหม่</h2><span>01 / ADD A LINK</span></div>
       <form id="inspect-form">
         <label for="url">ลิงก์วิดีโอ</label><div class="url-row"><input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off"><button id="inspect" class="primary" type="submit">ตรวจสอบลิงก์ ↗</button></div>
-        <div class="options"><div><label for="mode">ประเภทลิงก์</label><select id="mode"><option value="website">หน้าเว็บไซต์ / โซเชียล</option><option value="direct">ไฟล์วิดีโอโดยตรง (MP4 / WebM)</option></select></div><div><label for="directory">โฟลเดอร์ปลายทางบน PC</label><input id="directory" placeholder="C:\Users\…\Videos\AnyVDO" required></div></div>
+        <div class="options"><div><label for="mode">ประเภทลิงก์</label><select id="mode"><option value="website">หน้าเว็บไซต์ / โซเชียล</option><option value="direct">ไฟล์วิดีโอโดยตรง (MP4 / WebM)</option></select></div><div><label for="directory">โฟลเดอร์ปลายทางบน PC</label><div class="editor-path-row"><input id="directory" placeholder="C:\Users\…\Videos\AnyVDO" required><button id="choose-directory" class="small-button" type="button" aria-haspopup="dialog" aria-controls="folder-browser">เลือกโฟลเดอร์…</button></div><div id="directory-status" class="job-detail" role="status"></div></div></div>
+        <details id="facebook-auth" class="facebook-auth"><summary>Facebook ที่ต้องล็อกอิน</summary><p class="helper">เลือกไฟล์ cookies.txt รูปแบบ Netscape จากบัญชีที่เปิดคลิปนี้ได้ โปรแกรมจะใช้เฉพาะ cookies ของ Facebook กับลิงก์นี้ เซสชันสำหรับเริ่มคำสั่งใหม่มีอายุ 1 ชั่วโมง ไม่บันทึก cookies ในประวัติ และลบไฟล์ cookies ชั่วคราวหลังคำสั่งสิ้นสุด</p><label class="facebook-auth-consent"><input id="facebook-auth-enabled" type="checkbox"> ฉันอนุญาตให้ใช้ไฟล์ cookies ที่เลือกเพื่อเข้าถึงคลิป Facebook นี้</label><input id="facebook-cookies" type="file" accept=".txt,text/plain" aria-label="ไฟล์ cookies ของ Facebook" disabled><div id="facebook-auth-status" class="job-detail" role="status"></div><p class="helper">ไม่ต้องส่ง cookies ในแชต · <a href="https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp" target="_blank" rel="noopener noreferrer">วิธีส่งออกไฟล์ cookies</a></p></details>
       </form>
       <div id="notice" class="notice" role="status">กำลังตรวจสอบระบบ…</div>
       <div id="error" class="error" role="alert" hidden></div>
@@ -67,11 +68,18 @@
         <button id="jai-save" type="button" class="small-button">บันทึกเสียงตัวอย่าง</button><span id="jai-status" role="status"></span>
       </details>
       <div id="translation-health" class="notice" role="status">กำลังตรวจสอบเครื่องมือในเครื่อง…</div>
+      <h3>1. สร้างซับไทย</h3>
       <div class="translation-settings"><label>วิดีโอ YouTube<select id="translation-source"><option value="">เลือกวิดีโอที่ดาวน์โหลดแล้ว…</option></select></label><label>โมเดลแปลในเครื่อง<select id="translation-model"><option value="">กำลังอ่านโมเดล…</option></select></label></div>
-      <div class="translation-settings"><label>คำบรรยายอังกฤษ<select id="translation-mode"><option value="speech">ถอดเสียงจากวิดีโอในเครื่อง (Whisper)</option><option value="file">ใช้ไฟล์คำบรรยาย SRT / VTT ที่มีอยู่</option><option value="auto">ดึงซับ YouTube ถ้ามี แล้วจึงถอดเสียง (ใช้อินเทอร์เน็ตดึงซับ)</option></select></label><label>ผลลัพธ์<select id="translation-output"><option value="both">ทั้งซับไทยและเสียงพากย์ไทย</option><option value="subtitles">ซับไทยอย่างเดียว</option></select></label></div>
+      <label>คำบรรยายอังกฤษ<select id="translation-mode"><option value="speech">ถอดเสียงจากวิดีโอในเครื่อง (Whisper)</option><option value="file">ใช้ไฟล์คำบรรยาย SRT / VTT ที่มีอยู่</option><option value="auto">ดึงซับ YouTube ถ้ามี แล้วจึงถอดเสียง (ใช้อินเทอร์เน็ตดึงซับ)</option></select></label>
       <label id="translation-caption-label" for="translation-caption" hidden>คำบรรยายอังกฤษ SRT / VTT<input id="translation-caption" type="file" accept=".srt,.vtt,text/plain"></label>
       <p class="helper">ดาวน์โหลดโมเดลครั้งแรกต้องใช้อินเทอร์เน็ต · ติดตั้งการถอดเสียงด้วย Setup-Speech.cmd และเสียงไทยด้วย Setup-Thai-Voice.cmd · การใช้ซับจาก YouTube ต้องเชื่อมต่อ YouTube</p>
-      <div class="editor-exportbar"><span>เก็บ SRT / WAV / MP4 ข้างไฟล์ต้นฉบับ โดยใช้ชื่อใหม่</span><div class="editor-actions"><button id="translation-refresh" class="small-button" type="button">ตรวจเครื่องมืออีกครั้ง</button><button id="translation-start" class="primary" type="button" disabled>แปลเป็นภาษาไทย</button></div></div>
+      <div class="editor-exportbar"><span>เก็บผลลัพธ์ข้างไฟล์ต้นฉบับ โดยใช้ชื่อใหม่</span><div class="editor-actions"><button id="translation-refresh" class="small-button" type="button">ตรวจเครื่องมืออีกครั้ง</button><button id="translation-start" class="primary" type="button" disabled>สร้างซับไทย</button></div></div>
+      <h3>2. สร้างเสียงพากย์ไทย</h3>
+      <p class="helper">เลือกซับไทยที่สร้างเสร็จแล้ว เพื่อสร้างเสียง WAV และวิดีโอพากย์ไทย โดยไม่ถอดเสียงหรือแปลซ้ำ</p>
+      <div class="editor-exportbar"><label>ซับไทยที่ต้องการพากย์<select id="dubbing-source"><option value="">ยังไม่มีซับไทยที่สร้างเสร็จ</option></select></label><button id="dubbing-start" class="primary" type="button" disabled>สร้างเสียงพากย์ไทย</button></div>
+      <h3>3. สร้างเสียงจากข้อความ</h3>
+      <label for="speech-text">ข้อความที่ต้องการให้พูด<textarea id="speech-text" rows="5" maxlength="5000" placeholder="พิมพ์ข้อความภาษาไทยที่นี่…"></textarea></label>
+      <div class="editor-exportbar"><span class="helper">ไม่ต้องมีวิดีโอหรือซับ · ใช้เสียงตัวอย่างที่ตั้งไว้ · เก็บ WAV ใน downloads/voices</span><button id="speech-start" class="primary" type="button" disabled>สร้างเสียงจากข้อความ</button></div>
       <div id="translation-error" class="error" role="alert" hidden></div>
       <div id="translation-jobs"></div>
       <p class="helper">ใช้เสียงไทยมาตรฐานและปรับจังหวะให้ตรงซับ บางช่วงอาจพูดเร็วขึ้น · ควรตรวจทานชื่อเฉพาะ ตัวเลข และความหมายก่อนนำไปใช้</p>

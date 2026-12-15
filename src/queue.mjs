@@ -6,6 +6,7 @@ export class DownloadQueue {
   constructor(engine, stateFile, onChange = () => {}) {
     this.engine = engine; this.stateFile = stateFile; this.onChange = onChange;
     this.jobs = []; this.active = null; this.writes = Promise.resolve(); this.closed = false;
+    this.facebookAuth=new Map();
   }
   async load() {
     try {
@@ -25,13 +26,15 @@ export class DownloadQueue {
     return this.writes;
   }
   changed(persist = false) { this.onChange(this.jobs); if (persist) void this.save(); }
-  add(input) {
+  add(input,{facebookSessionId}={}) {
     if (this.closed) throw new Error('แอปกำลังปิด');
     if (this.jobs.filter(j => ['queued','downloading'].includes(j.status)).length >= 50) throw new Error('คิวเต็ม (สูงสุด 50 รายการ)');
-    const job = { ...input, id: randomUUID(), status: 'queued', phase: 'รอคิว', percent: 0, createdAt: new Date().toISOString() };
+    const job = { ...input, id: randomUUID(), status: 'queued', phase: 'รอคิว', percent: 0, createdAt: new Date().toISOString(),authenticated:Boolean(facebookSessionId) };
+    if(facebookSessionId)this.facebookAuth.set(job.id,facebookSessionId);
     this.jobs.unshift(job);
     // Preserve active/queued jobs when trimming old history.
     this.jobs = this.jobs.filter((j, i) => i < 200 || ['queued', 'downloading'].includes(j.status));
+    const ids=new Set(this.jobs.map(j=>j.id));for(const id of this.facebookAuth.keys())if(!ids.has(id))this.facebookAuth.delete(id);
     this.changed(true); void this.pump(); return job;
   }
   cancel(id) {
@@ -45,32 +48,37 @@ export class DownloadQueue {
   retry(id) {
     const job = this.jobs.find(j => j.id === id);
     if (!job || !['failed','cancelled','interrupted'].includes(job.status)) throw new Error('รายการนี้ยังลองใหม่ไม่ได้');
-    return this.add({ url: job.url, title: job.title, mode: job.mode, quality: job.quality, directory: job.directory });
+    const facebookSessionId=this.facebookAuth.get(id);
+    if(job.authenticated&&!facebookSessionId)throw new Error('กรุณาเลือกไฟล์ cookies ของ Facebook และตรวจสอบลิงก์ใหม่ก่อนลองอีกครั้ง');
+    return this.add({ url: job.url, title: job.title, mode: job.mode, quality: job.quality, directory: job.directory },{facebookSessionId});
   }
   async pump() {
     if (this.active || this.closed) return;
     const job = [...this.jobs].reverse().find(j => j.status === 'queued');
     if (!job) return;
     const controller = new AbortController();
-    this.active = { id: job.id, controller };
+    let finish;const done=new Promise(resolve=>{finish=resolve;});this.active = { id: job.id, controller,done };
     job.status = 'downloading'; job.phase = 'กำลังเริ่ม'; this.changed(true);
     try {
-      const file = await this.engine.download(job, { signal: controller.signal, onProgress: progress => {
+      const file = await this.engine.download({...job,facebookSessionId:this.facebookAuth.get(job.id)}, { signal: controller.signal, onProgress: progress => {
         if (job.status !== 'downloading') return;
         Object.assign(job, progress); this.changed();
       }});
       if (!controller.signal.aborted) Object.assign(job, { file, status: 'completed', percent: 100, speed: 0, phase: 'เสร็จแล้ว', completedAt: new Date().toISOString() });
     } catch (error) {
       if (!controller.signal.aborted) Object.assign(job, { status: 'failed', phase: 'ดาวน์โหลดไม่สำเร็จ', error: error.message.slice(-3000), speed: 0 });
-    } finally { this.active = null; this.changed(true); void this.pump(); }
+    } finally {if(job.status==='completed')this.facebookAuth.delete(job.id);this.active = null; this.changed(true);finish(); void this.pump(); }
   }
   async close() {
     this.closed = true;
-    if (this.active) {
-      const job = this.jobs.find(j => j.id === this.active.id);
-      this.active.controller.abort();
+    const active=this.active;
+    if (active) {
+      const job = this.jobs.find(j => j.id === active.id);
+      active.controller.abort();
       if (job?.status === 'downloading') Object.assign(job, { status: 'interrupted', phase: 'หยุดเมื่อปิดแอป' });
+      await active.done;
     }
     await this.save();
+    this.facebookAuth.clear();this.engine.close?.();
   }
 }

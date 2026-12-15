@@ -90,7 +90,7 @@
   el('editor-undo').addEventListener('click',()=>restore(undoStack,redoStack));
   el('editor-redo').addEventListener('click',()=>restore(redoStack,undoStack));
   for(const id of ['editor-ratio','editor-resolution','editor-fit','editor-directory','editor-name'])el(id).addEventListener('change',save);
-  const folderDialog=el('folder-browser');let folderLocation=null,folderGeneration=0;
+  const folderDialog=el('folder-browser');let folderLocation=null,folderGeneration=0,folderTarget='editor-directory',folderStatus='editor-folder-status';
   async function browseDirectory(directory){
     const version=++folderGeneration;folderLocation=null;
     el('folder-browser-select').disabled=true;el('folder-browser-up').disabled=true;
@@ -106,21 +106,27 @@
       el('folder-browser-message').textContent=result.folders.length?`${result.folders.length} โฟลเดอร์ย่อย · กดเลือกโฟลเดอร์นี้เพื่อยืนยัน`:'โฟลเดอร์นี้ไม่มีโฟลเดอร์ย่อย สามารถเลือกตำแหน่งนี้ได้';
     }catch(e){if(version===folderGeneration)el('folder-browser-message').textContent=`เปิดโฟลเดอร์ไม่ได้: ${e.message} หากเพิ่งอัปเดต ให้ปิดหน้าต่างคำสั่ง AnyVDO แล้วเปิดใหม่` ;}
   }
-  el('editor-choose-directory').addEventListener('click',()=>{
-    error();el('editor-folder-status').textContent='';el('folder-browser-path').value=el('editor-directory').value.trim();
+  function openFolderBrowser(target,status,title){
+    folderTarget=target;folderStatus=status;
+    el('folder-browser-title').textContent=title;
+    el(folderStatus).textContent='';el('folder-browser-path').value=el(folderTarget).value.trim();
     folderDialog.returnValue='';
     if(!folderDialog.open)folderDialog.showModal();
-    void browseDirectory(el('editor-directory').value.trim());
-  });
+    void browseDirectory(el(folderTarget).value.trim());
+  }
+  el('editor-choose-directory').addEventListener('click',()=>{error();openFolderBrowser('editor-directory','editor-folder-status','เลือกโฟลเดอร์ส่งออก');});
+  el('choose-directory').addEventListener('click',()=>openFolderBrowser('directory','directory-status','เลือกโฟลเดอร์ปลายทางดาวน์โหลด'));
   el('folder-browser-form').addEventListener('submit',event=>{event.preventDefault();void browseDirectory(el('folder-browser-path').value.trim());});
   el('folder-browser-up').addEventListener('click',()=>{if(folderLocation?.parent)void browseDirectory(folderLocation.parent);});
   el('folder-browser-select').addEventListener('click',()=>{
     if(!folderLocation)return;
-    el('editor-directory').value=folderLocation.directory;folderDialog.close('selected');
-    el('editor-folder-status').textContent='เลือกโฟลเดอร์แล้ว';save();
+    el(folderTarget).value=folderLocation.directory;
+    el(folderTarget).dispatchEvent(new Event('change',{bubbles:true}));
+    folderDialog.close('selected');
+    el(folderStatus).textContent='เลือกโฟลเดอร์แล้ว';
   });
   for(const id of ['folder-browser-close','folder-browser-cancel'])el(id).addEventListener('click',()=>folderDialog.close('cancelled'));
-  folderDialog.addEventListener('close',()=>{folderGeneration++;if(folderDialog.returnValue!=='selected')el('editor-folder-status').textContent='ยกเลิกการเลือกโฟลเดอร์ ใช้ตำแหน่งเดิม';});
+  folderDialog.addEventListener('close',()=>{folderGeneration++;if(folderDialog.returnValue!=='selected')el(folderStatus).textContent='ยกเลิกการเลือกโฟลเดอร์ ใช้ตำแหน่งเดิม';});
   el('editor-file').addEventListener('change',async()=>{
     const file=el('editor-file').files[0];if(!file)return;if(file.size>2*1024**3){error('นำเข้าได้ไม่เกิน 2 GB');return;}
     el('editor-preview-status').textContent='กำลังนำเข้าไฟล์…';el('editor-file').disabled=true;error();
